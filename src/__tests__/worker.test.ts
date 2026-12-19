@@ -22,7 +22,7 @@ vi.mock('../logger', () => ({
   },
 }))
 
-import { handleSessionCreated, handleScrapeRequested, handleSubscriptionCreated, handleOfferAnalyzeRequested, handleContactsScoreRequested, startWorker } from '../worker'
+import { handleSessionCreated, handleScrapeRequested, handleSubscriptionCreated, handleOfferAnalyzeRequested, handleContactsScoreRequested, handleDemoRequested, startWorker } from '../worker'
 import { redis } from '../redis'
 import { scrapeJobOffer } from '../scraper'
 import { db } from '../db'
@@ -145,6 +145,16 @@ describe('Worker — consumers', () => {
     })
   })
 
+  describe('handleDemoRequested', () => {
+    it('writes the effect with the transaction client, not the pool', async () => {
+      const client = { query: vi.fn() }
+
+      await handleDemoRequested({ runId: 'run-1' }, client as any)
+
+      expect(client.query).toHaveBeenCalledWith('INSERT INTO demo_effects (run_id) VALUES ($1)', ['run-1'])
+    })
+  })
+
   // ──────────────────────────────────────────
   // handleSubscriptionCreated
   // ──────────────────────────────────────────
@@ -160,12 +170,12 @@ describe('Worker — consumers', () => {
   // startWorker
   // ──────────────────────────────────────────
   describe('startWorker', () => {
-    it('subscribes to all 6 queues', async () => {
+    it('subscribes to all 7 queues', async () => {
       vi.mocked(subscribe).mockResolvedValue(undefined as any)
 
       await startWorker()
 
-      expect(subscribe).toHaveBeenCalledTimes(6)
+      expect(subscribe).toHaveBeenCalledTimes(7)
       expect(subscribe).toHaveBeenCalledWith('session.created', 'q.session.created', handleSessionCreated)
       expect(subscribe).toHaveBeenCalledWith('subscription.created', 'q.subscription.created', handleSubscriptionCreated)
       expect(subscribe).toHaveBeenCalledWith('scrape.requested', 'q.scrape.requested', handleScrapeRequested)

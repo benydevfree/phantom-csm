@@ -8,16 +8,23 @@ const mockChannel = vi.hoisted(() => ({
   publish: vi.fn().mockReturnValue(true),
   consume: vi.fn(),
   ack: vi.fn(),
+  prefetch: vi.fn(),
+  sendToQueue: vi.fn(),
+  waitForConfirms: vi.fn(),
   close: vi.fn().mockResolvedValue({}),
 }))
 
 const mockConnection = vi.hoisted(() => ({
-  createChannel: vi.fn(),
+  createConfirmChannel: vi.fn(),
   close: vi.fn().mockResolvedValue({}),
 }))
 
 vi.mock('amqplib', () => ({
   default: { connect: vi.fn() },
+}))
+
+vi.mock('../idempotency', () => ({
+  runOnce: vi.fn(async (_q, _id, fn) => { await fn({}); return 'processed' }),
 }))
 
 import amqp from 'amqplib'
@@ -26,7 +33,7 @@ import { publish, subscribe } from '../rabbitmq'
 describe('RabbitMQ', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockConnection.createChannel.mockResolvedValue(mockChannel)
+    mockConnection.createConfirmChannel.mockResolvedValue(mockChannel)
     vi.mocked(amqp.connect).mockResolvedValue(mockConnection as any)
   })
 
@@ -48,7 +55,7 @@ describe('RabbitMQ', () => {
         'automation',
         'scrape.requested',
         expect.any(Buffer),
-        { persistent: true }
+        { persistent: true, messageId: expect.any(String) }
       )
     })
 
@@ -80,6 +87,34 @@ describe('RabbitMQ', () => {
   })
 
   // ──────────────────────────────────────────
+  // échecs
+  // ──────────────────────────────────────────
+  describe('échec du traitement', () => {
+    async function deliverFailing(headers: Record<string, unknown>) {
+      let consumer!: (msg: any) => Promise<void>
+      mockChannel.consume.mockImplementation((_queue: string, fn: any) => { consumer = fn })
+      await subscribe('demo.requested', 'q.demo', vi.fn().mockRejectedValue(new Error('boom')))
+      const msg = { content: Buffer.from('{}'), properties: { messageId: 'm-2', headers } }
+      await consumer(msg)
+      return msg
+    }
+
+    it('remet le message dans la file avec le numéro d’essai', async () => {
+      const msg = await deliverFailing({})
+
+      expect(mockChannel.sendToQueue).toHaveBeenCalledWith('q.demo', msg.content,
+        { persistent: true, messageId: 'm-2', headers: { 'x-attempts': 1 } })
+      expect(mockChannel.ack).toHaveBeenCalledWith(msg)
+    })
+
+    it('envoie le message dans la file d’erreurs au 3e échec', async () => {
+      await deliverFailing({ 'x-attempts': 2 })
+
+      expect(mockChannel.sendToQueue.mock.calls[0][0]).toBe('q.demo.errors')
+    })
+  })
+
+  // ──────────────────────────────────────────
   // subscribe
   // ──────────────────────────────────────────
   describe('subscribe', () => {
@@ -102,10 +137,10 @@ describe('RabbitMQ', () => {
       await subscribe('scrape.requested', 'q.scrape.requested', handler)
 
       const payload = { jobId: 'msg-1', url: 'https://example.com' }
-      const msg = { content: Buffer.from(JSON.stringify(payload)) }
+      const msg = { content: Buffer.from(JSON.stringify(payload)), properties: { messageId: 'm-1', headers: {} } }
       await consumer(msg)
 
-      expect(handler).toHaveBeenCalledWith(payload)
+      expect(handler).toHaveBeenCalledWith(payload, {})
       expect(mockChannel.ack).toHaveBeenCalledWith(msg)
     })
 

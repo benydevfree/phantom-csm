@@ -7,6 +7,7 @@ import { db } from './db'
 import { logger } from './logger'
 import { analyzeOfferCriteria } from './llm'
 import { scoreContact } from './scoring'
+import type { PoolClient } from 'pg'
 
 const log = logger.child({ component: 'worker' })
 
@@ -31,6 +32,11 @@ export async function handleSessionCreated(data: any) {
 
 export async function handleSubscriptionCreated(data: any) {
   log.info({ subscriptionId: data.id, queue: 'subscription.created' }, 'Subscription event received')
+}
+
+// Effet observable de la démonstration : une ligne par traitement, écrite dans la transaction.
+export async function handleDemoRequested(data: any, client: PoolClient) {
+  await client.query('INSERT INTO demo_effects (run_id) VALUES ($1)', [data.runId])
 }
 
 export async function handleScrapeRequested(data: any) {
@@ -150,6 +156,7 @@ export async function handleContactsScoreRequested(data: any) {
 }
 
 export async function startWorker() {
+  await subscribe('demo.requested', 'q.demo.requested', handleDemoRequested)
   await subscribe('session.created', 'q.session.created', handleSessionCreated)
   await subscribe('subscription.created', 'q.subscription.created', handleSubscriptionCreated)
   await subscribe('scrape.requested', 'q.scrape.requested', handleScrapeRequested)

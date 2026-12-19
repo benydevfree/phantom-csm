@@ -1,5 +1,8 @@
-import type { PoolClient } from 'pg'
-import { db } from './db'
+import { Pool, type PoolClient } from 'pg'
+
+// Réserve séparée de celle des traitements : chaque message en cours garde une connexion, et son
+// traitement en demande une autre. Avec une seule réserve, le worker se fige. 7 files × 5 = 35.
+const claims = new Pool({ connectionString: process.env.DATABASE_URL, max: 35 })
 
 export type RunResult = 'processed' | 'duplicate'
 
@@ -12,7 +15,7 @@ export async function runOnce(
   messageId: string,
   fn: (client: PoolClient) => Promise<void>
 ): Promise<RunResult> {
-  const client = await db.connect()
+  const client = await claims.connect()
   try {
     await client.query('BEGIN')
     const claim = await client.query(

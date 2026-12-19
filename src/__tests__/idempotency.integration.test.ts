@@ -1,12 +1,14 @@
 // Vrais PostgreSQL et RabbitMQ, après migration.
 // Lancer : INTEGRATION=1 DATABASE_URL=… RABBITMQ_URL=… npx vitest run integration
-import { spawn } from 'child_process'
+import { execFile, spawn } from 'child_process'
+import { promisify } from 'util'
 import { randomUUID } from 'crypto'
 import amqp from 'amqplib'
 import { describe, it, expect, afterAll } from 'vitest'
 import { db } from '../db'
 import { publish, subscribe } from '../rabbitmq'
 import { runOnce } from '../idempotency'
+import { handleDemoRequested } from '../worker'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const effects = async (runId: string) =>
@@ -71,4 +73,30 @@ describe.skipIf(!process.env.INTEGRATION)('file sans double traitement', () => {
     expect(attempts).toBe(3)
     expect(messageCount).toBe(1)
   }, 15000)
+
+  it('les statuts écrits par le worker passent la contrainte de prospects', async () => {
+    for (const status of ['error', 'rate_limited', 'auth_required']) {
+      await db.query(
+        'INSERT INTO prospects (job_id, user_id, source_url, status) VALUES ($1, $2, $3, $4)',
+        [randomUUID(), 'it', 'https://example.com', status]
+      )
+    }
+  })
+
+  it('la démonstration annonce 1 effet et 1 doublon ignoré', async () => {
+    await subscribe('demo.requested', 'q.demo.requested', handleDemoRequested)
+
+    const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', 'src/demo-duplicate.ts'])
+
+    expect(stdout).toContain('Effet en base : 1 ligne(s). Doublon(s) ignoré(s) : 1.')
+  }, 45000)
+
+  // En dernier : sans réserve séparée, ce cas bloque toutes les connexions.
+  it('12 messages en cours, chaque traitement lit la base : aucun blocage', async () => {
+    const read = async () => { await wait(200); await db.query('SELECT 1') }
+
+    const results = await Promise.all(Array.from({ length: 12 }, () => runOnce('q.it', randomUUID(), read)))
+
+    expect(results).toHaveLength(12)
+  }, 8000)
 })

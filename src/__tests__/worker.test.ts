@@ -22,7 +22,7 @@ vi.mock('../logger', () => ({
   },
 }))
 
-import { handleSessionCreated, handleScrapeRequested, handleSubscriptionCreated, handleOfferAnalyzeRequested, handleContactsScoreRequested, startWorker } from '../worker'
+import { handleSessionCreated, handleScrapeRequested, handleSubscriptionCreated, handleOfferAnalyzeRequested, handleContactsScoreRequested, handleDemoRequested, startWorker } from '../worker'
 import { redis } from '../redis'
 import { scrapeJobOffer } from '../scraper'
 import { db } from '../db'
@@ -142,6 +142,16 @@ describe('Worker — consumers', () => {
       await handleScrapeRequested({ jobId: 'job-once', url: 'https://example.com' })
 
       expect(vi.mocked(scrapeJobOffer)).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('handleDemoRequested', () => {
+    it('writes the effect with the transaction client, not the pool', async () => {
+      const client = { query: vi.fn() }
+
+      await handleDemoRequested({ runId: 'run-1' }, client as any)
+
+      expect(client.query).toHaveBeenCalledWith('INSERT INTO demo_effects (run_id) VALUES ($1)', ['run-1'])
     })
   })
 

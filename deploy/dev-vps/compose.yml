@@ -1,0 +1,60 @@
+# Worker de la file sur dev-vps, avec sa base et sa file. Aucun port publié.
+name: phantom-queue
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: phantom
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: phantom_csm
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    mem_limit: 256m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U phantom -d phantom_csm"]
+      interval: 5s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:3-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: phantom
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    mem_limit: 384m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    mem_limit: 64m
+    restart: unless-stopped
+
+  worker:
+    build: ../..
+    command: sh -c "node dist/migrate.js && exec node dist/worker.js"
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://phantom:${DB_PASSWORD}@postgres:5432/phantom_csm
+      RABBITMQ_URL: amqp://phantom:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      REDIS_URL: redis://redis:6379
+    healthcheck:
+      disable: true
+    mem_limit: 256m
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  rabbitmq_data:

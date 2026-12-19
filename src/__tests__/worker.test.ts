@@ -160,12 +160,12 @@ describe('Worker — consumers', () => {
   // startWorker
   // ──────────────────────────────────────────
   describe('startWorker', () => {
-    it('subscribes to all 6 queues', async () => {
+    it('subscribes to all 7 queues', async () => {
       vi.mocked(subscribe).mockResolvedValue(undefined as any)
 
       await startWorker()
 
-      expect(subscribe).toHaveBeenCalledTimes(6)
+      expect(subscribe).toHaveBeenCalledTimes(7)
       expect(subscribe).toHaveBeenCalledWith('session.created', 'q.session.created', handleSessionCreated)
       expect(subscribe).toHaveBeenCalledWith('subscription.created', 'q.subscription.created', handleSubscriptionCreated)
       expect(subscribe).toHaveBeenCalledWith('scrape.requested', 'q.scrape.requested', handleScrapeRequested)

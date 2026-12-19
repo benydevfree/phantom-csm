@@ -123,6 +123,34 @@ async function migrate() {
   `)
   console.log('✅ Index UNIQUE (tenant_id, contact_id, offer_id) créé sur contact_scores')
 
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS processed_messages (
+      queue        TEXT NOT NULL,
+      message_id   TEXT NOT NULL,
+      duplicates   INTEGER NOT NULL DEFAULT 0,
+      processed_at TIMESTAMPTZ DEFAULT NOW(),
+      PRIMARY KEY (queue, message_id)
+    )
+  `)
+  console.log('✅ Table processed_messages créée')
+
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS demo_effects (
+      id         SERIAL PRIMARY KEY,
+      run_id     TEXT NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `)
+  console.log('✅ Table demo_effects créée')
+
+  // Le worker écrit ces statuts : la contrainte d'origine les refusait.
+  await db.query(`
+    ALTER TABLE prospects DROP CONSTRAINT IF EXISTS prospects_status_check;
+    ALTER TABLE prospects ADD CONSTRAINT prospects_status_check
+      CHECK (status IN ('pending', 'scraping', 'done', 'failed', 'error', 'rate_limited', 'auth_required'));
+  `)
+  console.log('✅ Contrainte des statuts de prospects à jour')
+
   await db.end()
 }
 
